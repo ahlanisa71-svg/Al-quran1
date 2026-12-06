@@ -13,18 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-    defaults:
-      run:
-        working-directory: alquran_tawasul
     steps:
       - uses: actions/checkout@v4
-
-      - name: Ekstrak proyek dari alquran_tawasul.zip
-        working-directory: .
-        run: |
-          test -f alquran_tawasul.zip || { echo "File alquran_tawasul.zip tidak ada di repo. Upload dulu ke halaman utama repo."; exit 1; }
-          unzip -q -o alquran_tawasul.zip
-          ls alquran_tawasul
 
       - uses: actions/setup-java@v4
         with:
@@ -90,12 +80,12 @@ jobs:
         run: echo "BN=$(( ($(date +%s) - 1767225600) / 60 ))" >> $GITHUB_ENV
 
       - name: Build release APK
-        run: flutter build apk --release --split-per-abi --build-name=1.0.${{ github.run_number }} --build-number=$BN
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols --build-name=1.0.${{ github.run_number }} --build-number=$BN
 
       - uses: actions/upload-artifact@v4
         with:
           name: alquran-tawasul-apk
-          path: alquran_tawasul/build/app/outputs/flutter-apk/*.apk
+          path: build/app/outputs/flutter-apk/*.apk
 
       - name: Terbitkan Release (untuk menu Pembaruan di aplikasi)
         env:
