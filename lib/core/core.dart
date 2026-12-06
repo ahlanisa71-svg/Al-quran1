@@ -1,0 +1,10 @@
+export 'settings.dart';
+export 'data.dart';
+export 'fonts.dart';
+export 'glass.dart';
+export 'tajwid.dart';
+export 'audio.dart';
+export 'downloads.dart';
+export 'widget_sync.dart';
+export 'updater.dart';
+export 'tafsir.dart';
