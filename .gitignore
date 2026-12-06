@@ -1,0 +1,10 @@
+build/
+.dart_tool/
+.flutter-plugins*
+.packages
+android/
+ios/
+pubspec.lock
+*.jks
+tools/*.jks
+kunci-rahasia/
