@@ -1,7 +1,44 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import '../core/core.dart';
+
+/// Kotak ketik nomor ayat pada surat [s]; mengembalikan ayat yang dituju (atau null bila dibatalkan).
+Future<Ayah?> askAyah(BuildContext context, Surah s) {
+  final ctl = TextEditingController();
+  String? err;
+  return showDialog<Ayah>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+      void go() {
+        final n = int.tryParse(ctl.text.trim());
+        if (n == null || n < 1 || n > s.ayat.length) {
+          setS(() => err = 'Masukkan angka 1 sampai ${s.ayat.length}');
+          return;
+        }
+        Navigator.pop(ctx, s.ayat[n - 1]);
+      }
+
+      return AlertDialog(
+        title: Text('Cari ayat • ${s.en}'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.go,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(hintText: 'Nomor ayat (1–${s.ayat.length})', errorText: err),
+          onSubmitted: (_) => go(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: go, child: const Text('Pergi')),
+        ],
+      );
+    }),
+  );
+}
 
 void openSurah(BuildContext ctx, Surah s, {int? jumpTo}) {
   if (settings.bookMode) {
@@ -42,6 +79,8 @@ class _MushafReaderState extends State<MushafReader> {
   late final PageController _pc = PageController(initialPage: widget.startPage - 1);
   late int _page = widget.startPage;
   final _sw = Stopwatch()..start();
+  int? _hl; // ayat yang disorot sebentar setelah pencarian
+  Timer? _hlTimer;
   late final Future<void> _font = _loadFont();
 
   Future<void> _loadFont() async {
@@ -68,6 +107,7 @@ class _MushafReaderState extends State<MushafReader> {
   @override
   void dispose() {
     final secs = _sw.elapsed.inSeconds;
+    _hlTimer?.cancel();
     _pc.dispose();
     Future.microtask(() {
       settings.addSeconds(secs);
@@ -160,6 +200,22 @@ class _MushafReaderState extends State<MushafReader> {
     );
   }
 
+  Future<void> _find() async {
+    final l = QuranData.pages[_page] ?? const <Ayah>[];
+    if (l.isEmpty) return;
+    final a = await askAyah(context, QuranData.surah(l.last.sn));
+    if (a == null || !mounted) return;
+    _pc.jumpToPage(a.p - 1);
+    setState(() {
+      _page = a.p;
+      _hl = a.g;
+    });
+    _hlTimer?.cancel();
+    _hlTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _hl = null);
+    });
+  }
+
   Widget _circleBtn(AppPalette p, IconData i, String tip, VoidCallback f, {Color? color}) => IconButton(
         tooltip: tip,
         visualDensity: VisualDensity.compact,
@@ -191,6 +247,7 @@ class _MushafReaderState extends State<MushafReader> {
                   textDirection: TextDirection.rtl, style: arabicStyle('Amiri', 12.5, p.sub, height: 1.3)),
           ]),
         ),
+        _circleBtn(p, Icons.search_rounded, 'Cari ayat', _find),
         _circleBtn(p, marked ? Icons.flag_rounded : Icons.outlined_flag_rounded, 'Tandai terakhir dibaca', () {
           if (l.isEmpty) return;
           settings.setMarker(l.first.g);
@@ -239,7 +296,7 @@ class _MushafReaderState extends State<MushafReader> {
                                     setState(() => _page = i + 1);
                                     _remember(i + 1);
                                   },
-                                  itemBuilder: (ctx, i) => MushafPage(key: ValueKey('p$i'), page: i + 1),
+                                  itemBuilder: (ctx, i) => MushafPage(key: ValueKey('p$i'), page: i + 1, hl: _hl),
                                 ),
                         );
                       },
@@ -366,7 +423,8 @@ List<int>? _balanced(List<double> w, double W, double gap, int L, bool freeLast)
 
 class MushafPage extends StatefulWidget {
   final int page;
-  const MushafPage({super.key, required this.page});
+  final int? hl; // ayat (nomor global) yang disorot
+  const MushafPage({super.key, required this.page, this.hl});
   @override
   State<MushafPage> createState() => _MushafPageState();
 }
@@ -632,6 +690,12 @@ class _MushafPageState extends State<MushafPage> {
         child: w,
       );
     }
+    if (widget.hl != null && t.a.g == widget.hl && t.a.g != settings.marker) {
+      w = DecoratedBox(
+        decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(4)),
+        child: w,
+      );
+    }
     return GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => _sheet(t.a, p), child: w);
   }
 
@@ -772,6 +836,18 @@ class _ReaderPageState extends State<ReaderPage> {
 
   String _copyText(Ayah a) => '${arabicText(a)}\n\n${a.i}\n(QS ${QuranData.surah(a.sn).en}: ${a.n})';
 
+  Future<void> _find() async {
+    final s0 = QuranData.surah(widget.ayat.first.sn);
+    final a = await askAyah(context, s0);
+    if (a == null || !mounted) return;
+    final i = _items().indexWhere((e) => e is Ayah && e.g == a.g);
+    if (i >= 0 && _ctl.isAttached) {
+      _ctl.jumpTo(index: i);
+    } else {
+      Navigator.push(context, smoothRoute(ReaderPage(title: s0.en, ayat: s0.ayat, jumpTo: a.g)));
+    }
+  }
+
   void _toMushaf() {
     final g = settings.lastRead;
     final inList = widget.ayat.any((a) => a.g == g);
@@ -786,6 +862,7 @@ class _ReaderPageState extends State<ReaderPage> {
         return GlassScaffold(
           title: widget.title,
           actions: [
+            IconButton(tooltip: 'Cari ayat', icon: Icon(Icons.search_rounded, color: p.text), onPressed: _find),
             IconButton(tooltip: 'Mode Mushaf', icon: Icon(Icons.menu_book_rounded, color: p.text), onPressed: _toMushaf),
           ],
           floating: _markButton(p),
